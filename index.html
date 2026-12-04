@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src='//libtl.com/sdk.js' data-zone='12401858' data-sdk='show_12401858'></script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <title>3-Minute Blitz Chess — TapZone Arcade</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand-block">
+        <span class="brand-bolt" aria-hidden="true">⚡</span>
+        <div class="brand-titles">
+          <h1 class="brand-title">BLITZ CHESS</h1>
+          <span class="brand-sub">3:00 TOURNAMENT</span>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <button id="btn-difficulty" class="pill-btn" type="button" title="Change AI Difficulty">
+          <span id="lbl-difficulty">Club</span>
+          <span class="pill-caret" aria-hidden="true">▾</span>
+        </button>
+        <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle Sound" title="Toggle Sound">🔊</button>
+        <button id="btnPauseGame" class="icon-btn" type="button" aria-label="Pause Game" title="Pause">⏸</button>
+      </div>
+    </header>
+
+    <!-- Opponent HUD -->
+    <section id="hud-opponent" class="player-hud" aria-label="Opponent Status">
+      <div class="hud-identity">
+        <div class="avatar-badge avatar-ai" id="avatar-opponent" aria-hidden="true">🤖</div>
+        <div class="hud-meta">
+          <div class="hud-name-row">
+            <span id="lbl-opponent-name" class="hud-name">Blitz AI</span>
+            <span id="ai-thinking-dot" class="thinking-dot hidden" aria-label="AI thinking"></span>
+          </div>
+          <div class="captured-row" id="captured-opponent" aria-label="Pieces captured by opponent"></div>
+        </div>
+      </div>
+      <div class="hud-clock-group">
+        <span id="adv-opponent" class="mat-adv hidden"></span>
+        <div id="clock-opponent" class="blitz-clock" aria-live="off">03:00</div>
+      </div>
+    </section>
+
+    <!-- 8x8 Tournament Chessboard -->
+    <main class="board-stage">
+      <div class="board-frame">
+        <div id="chessboard" class="chessboard" role="grid" aria-label="8 by 8 Chessboard"></div>
+      </div>
+      <div id="status-banner" class="status-banner" aria-live="polite">
+        Your turn · Clocks start on your first move
+      </div>
+    </main>
+
+    <!-- Player HUD -->
+    <section id="hud-player" class="player-hud" aria-label="Player Status">
+      <div class="hud-identity">
+        <div class="avatar-badge avatar-player" id="avatar-player" aria-hidden="true">♟️</div>
+        <div class="hud-meta">
+          <div class="hud-name-row">
+            <span id="lbl-player-name" class="hud-name">You (White)</span>
+          </div>
+          <div class="captured-row" id="captured-player" aria-label="Pieces captured by you"></div>
+        </div>
+      </div>
+      <div class="hud-clock-group">
+        <span id="adv-player" class="mat-adv hidden"></span>
+        <div id="clock-player" class="blitz-clock" aria-live="off">03:00</div>
+      </div>
+    </section>
+
+    <!-- Bottom Action Bar -->
+    <footer class="action-bar">
+      <button id="btn-hint" class="action-btn action-btn--hint" type="button">
+        <span>💡 Best Move Hint</span>
+        <span class="ad-chip">AD</span>
+      </button>
+      <button id="btn-new-match" class="action-btn action-btn--new" type="button">
+        <span>🔄 New Match</span>
+      </button>
+    </footer>
+  </div>
+
+  <!-- Pawn Promotion Modal -->
+  <div id="modal-promotion" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="promo-title">
+    <div class="modal-card modal-card--compact">
+      <h2 id="promo-title" class="modal-title">Promote Pawn</h2>
+      <p class="modal-sub">Choose your piece</p>
+      <div id="promo-options" class="promo-grid"></div>
+    </div>
+  </div>
+
+  <!-- New Match / Difficulty Modal -->
+  <div id="modal-new-match" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="new-match-title">
+    <div class="modal-card">
+      <h2 id="new-match-title" class="modal-title">⚡ New 3-Min Blitz</h2>
+      <p class="modal-sub">Select AI strength &amp; side</p>
+
+      <div class="option-group">
+        <span class="option-label">AI Difficulty</span>
+        <div class="segmented-row" id="diff-selector">
+          <button type="button" class="seg-btn" data-diff="casual">Casual</button>
+          <button type="button" class="seg-btn active" data-diff="club">Club</button>
+          <button type="button" class="seg-btn" data-diff="master">Blitz Master</button>
+        </div>
+      </div>
+
+      <div class="option-group">
+        <span class="option-label">Play As</span>
+        <div class="segmented-row" id="side-selector">
+          <button type="button" class="seg-btn active" data-side="w">♔ White</button>
+          <button type="button" class="seg-btn" data-side="b">♚ Black</button>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btn-start-match" class="modal-btn modal-btn--primary" type="button">▶ Start Match</button>
+        <button id="btn-cancel-new" class="modal-btn modal-btn--ghost" type="button">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over Modal -->
+  <div id="modal-gameover" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="gameover-title">
+    <div class="modal-card">
+      <div id="gameover-badge" class="gameover-badge">🏆</div>
+      <h2 id="gameover-title" class="modal-title">Victory!</h2>
+      <p id="gameover-reason" class="modal-sub">Checkmate</p>
+      <div class="gameover-clocks">
+        <div class="go-clock-box">
+          <span class="go-clock-lbl">You</span>
+          <span id="go-clock-player" class="go-clock-val">02:45</span>
+        </div>
+        <div class="go-clock-box">
+          <span class="go-clock-lbl">Blitz AI</span>
+          <span id="go-clock-opponent" class="go-clock-val">02:18</span>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-play-again" class="modal-btn modal-btn--primary" type="button">▶ Play Again</button>
+        <button id="btn-change-setup" class="modal-btn modal-btn--ghost" type="button">⚙️ Change Difficulty</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Simulated Ad Fallback Modal (when SDK unavailable locally) -->
+  <div id="modal-ad" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="ad-heading">
+    <div class="modal-card modal-card--compact">
+      <div class="ad-top-row">
+        <span class="ad-tag">SPONSORED AD</span>
+        <span id="ad-countdown" class="ad-timer">3s</span>
+      </div>
+      <h2 id="ad-heading" class="modal-title">TapZone Reward</h2>
+      <p id="ad-sub" class="modal-sub">Preparing your Best Move Hint...</p>
+      <div class="ad-progress-track">
+        <div id="ad-progress-fill" class="ad-progress-fill"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Brief Toast -->
+  <div id="tz-toast" class="tz-toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="src/presence.js" data-game="Blitz Chess"></script>
+  <script src="src/tz-nav-pause.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/pieces.js"></script>
+  <script src="src/chess-engine.js"></script>
+  <script src="src/chess-ai.js"></script>
+  <script src="src/game.js"></script>
+</body>
+</html>

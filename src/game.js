@@ -1,0 +1,680 @@
+// 3-Minute Blitz Chess — Game Controller & TapZone Arcade Integration
+(function (global) {
+  "use strict";
+
+  const E = global.ChessEngine;
+  const AI = global.ChessAI;
+  const P = global.ChessPieces;
+  const A = global.BlitzAudio;
+
+  const INITIAL_CLOCK_MS = 180000; // 03:00
+
+  const state = {
+    chess: E.createInitialState(),
+    status: null,
+    playerColor: "w",
+    difficulty: "club",
+    clocksMs: { w: INITIAL_CLOCK_MS, b: INITIAL_CLOCK_MS },
+    matchStarted: false,
+    paused: false,
+    gameOver: false,
+    aiThinking: false,
+    adInFlight: false,
+    selectedSq: -1,
+    hintMove: null,
+    pendingPromo: null,
+    lastTickMs: 0,
+    lastLowSec: { w: 10, b: 10 },
+    matchToken: 0,
+    pendingDiff: "club",
+    pendingSide: "w",
+  };
+
+  // DOM Elements
+  const elBoard = document.getElementById("chessboard");
+  const elStatusBanner = document.getElementById("status-banner");
+  const elClockPlayer = document.getElementById("clock-player");
+  const elClockOpponent = document.getElementById("clock-opponent");
+  const elHudPlayer = document.getElementById("hud-player");
+  const elHudOpponent = document.getElementById("hud-opponent");
+  const elLblPlayerName = document.getElementById("lbl-player-name");
+  const elLblOpponentName = document.getElementById("lbl-opponent-name");
+  const elCapturedPlayer = document.getElementById("captured-player");
+  const elCapturedOpponent = document.getElementById("captured-opponent");
+  const elAdvPlayer = document.getElementById("adv-player");
+  const elAdvOpponent = document.getElementById("adv-opponent");
+  const elThinkingDot = document.getElementById("ai-thinking-dot");
+  const elLblDifficulty = document.getElementById("lbl-difficulty");
+
+  const btnDifficulty = document.getElementById("btn-difficulty");
+  const btnMute = document.getElementById("btn-mute");
+  const btnHint = document.getElementById("btn-hint");
+  const btnNewMatch = document.getElementById("btn-new-match");
+
+  const modalPromo = document.getElementById("modal-promotion");
+  const elPromoOptions = document.getElementById("promo-options");
+  const modalNewMatch = document.getElementById("modal-new-match");
+  const modalGameOver = document.getElementById("modal-gameover");
+  const modalAd = document.getElementById("modal-ad");
+  const elToast = document.getElementById("tz-toast");
+
+  let toastTimer = null;
+  function showToast(msg) {
+    if (!elToast) return;
+    elToast.textContent = msg;
+    elToast.classList.remove("hidden");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      elToast.classList.add("hidden");
+    }, 2400);
+  }
+
+  function formatClock(ms) {
+    const clamped = Math.max(0, Math.ceil(ms / 1000));
+    const mins = Math.floor(clamped / 60);
+    const secs = clamped % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
+  function updateMuteButton() {
+    if (!btnMute) return;
+    const muted = A.isMuted();
+    btnMute.textContent = muted ? "🔇" : "🔊";
+    btnMute.setAttribute("aria-pressed", String(!muted));
+  }
+
+  function initMatch(playerColor = state.playerColor, difficulty = state.difficulty) {
+    state.matchToken += 1;
+    state.playerColor = playerColor;
+    state.difficulty = difficulty;
+    state.chess = E.createInitialState();
+    state.status = E.getGameStatus(state.chess);
+    state.clocksMs = { w: INITIAL_CLOCK_MS, b: INITIAL_CLOCK_MS };
+    state.matchStarted = false;
+    state.paused = false;
+    state.gameOver = false;
+    state.aiThinking = false;
+    state.selectedSq = -1;
+    state.hintMove = null;
+    state.pendingPromo = null;
+    state.lastTickMs = performance.now();
+    state.lastLowSec = { w: 10, b: 10 };
+
+    modalPromo.classList.add("hidden");
+    modalGameOver.classList.add("hidden");
+    modalNewMatch.classList.add("hidden");
+
+    const diffLabel = (AI.DIFFICULTIES[difficulty] && AI.DIFFICULTIES[difficulty].label) || "Club";
+    elLblDifficulty.textContent = diffLabel;
+    elLblPlayerName.textContent = `You (${playerColor === "w" ? "White" : "Black"})`;
+    elLblOpponentName.textContent = `Blitz AI · ${diffLabel}`;
+
+    renderAll();
+
+    // If player chose Black, AI makes White's opening move while clocks remain frozen
+    if (state.playerColor === "b") {
+      scheduleAiTurn();
+    }
+  }
+
+  function renderCapturedAndMaterial() {
+    const info = E.getCapturedAndMaterial(state.chess.board);
+    const playerIsWhite = state.playerColor === "w";
+    const playerCaps = playerIsWhite ? info.capturedByWhite : info.capturedByBlack;
+    const oppCaps = playerIsWhite ? info.capturedByBlack : info.capturedByWhite;
+
+    elCapturedPlayer.innerHTML = playerCaps
+      .map((p) => `<span class="captured-mini">${P.buildPieceSvg(p)}</span>`)
+      .join("");
+    elCapturedOpponent.innerHTML = oppCaps
+      .map((p) => `<span class="captured-mini">${P.buildPieceSvg(p)}</span>`)
+      .join("");
+
+    const playerAdv = playerIsWhite ? info.whiteAdvantage : -info.whiteAdvantage;
+    if (playerAdv > 0) {
+      elAdvPlayer.textContent = `+${playerAdv}`;
+      elAdvPlayer.classList.remove("hidden");
+    } else {
+      elAdvPlayer.classList.add("hidden");
+    }
+
+    if (playerAdv < 0) {
+      elAdvOpponent.textContent = `+${-playerAdv}`;
+      elAdvOpponent.classList.remove("hidden");
+    } else {
+      elAdvOpponent.classList.add("hidden");
+    }
+  }
+
+  function renderClocks() {
+    const pColor = state.playerColor;
+    const oColor = E.opponent(pColor);
+    const pMs = state.clocksMs[pColor];
+    const oMs = state.clocksMs[oColor];
+
+    elClockPlayer.textContent = formatClock(pMs);
+    elClockOpponent.textContent = formatClock(oMs);
+
+    const isPlayerTurn = !state.gameOver && state.chess.turn === pColor;
+    const isOppTurn = !state.gameOver && state.chess.turn === oColor;
+
+    elHudPlayer.classList.toggle("active-turn", isPlayerTurn);
+    elHudOpponent.classList.toggle("active-turn", isOppTurn);
+
+    elClockPlayer.classList.toggle("frozen", !state.matchStarted && !state.gameOver);
+    elClockOpponent.classList.toggle("frozen", !state.matchStarted && !state.gameOver);
+
+    elClockPlayer.classList.toggle("running", state.matchStarted && isPlayerTurn && !state.paused);
+    elClockOpponent.classList.toggle("running", state.matchStarted && isOppTurn && !state.paused);
+
+    elClockPlayer.classList.toggle("low-time", state.matchStarted && pMs <= 10000 && !state.gameOver);
+    elClockOpponent.classList.toggle("low-time", state.matchStarted && oMs <= 10000 && !state.gameOver);
+  }
+
+  function renderStatusBanner() {
+    if (state.gameOver) return;
+    elThinkingDot.classList.toggle("hidden", !state.aiThinking);
+
+    if (!state.matchStarted) {
+      elStatusBanner.textContent = "Your turn · Clocks start on your first move";
+      elStatusBanner.classList.remove("alert");
+      return;
+    }
+
+    if (state.status && state.status.inCheck) {
+      const who = state.chess.turn === state.playerColor ? "You are in CHECK!" : "Blitz AI is in CHECK!";
+      elStatusBanner.textContent = `⚠️ ${who}`;
+      elStatusBanner.classList.add("alert");
+      return;
+    }
+
+    elStatusBanner.classList.remove("alert");
+    if (state.chess.turn === state.playerColor) {
+      elStatusBanner.textContent = "Your turn";
+    } else {
+      elStatusBanner.textContent = "Blitz AI is thinking...";
+    }
+
+    const canHint =
+      !state.gameOver &&
+      !state.aiThinking &&
+      !state.adInFlight &&
+      state.chess.turn === state.playerColor;
+    btnHint.disabled = !canHint;
+  }
+
+  function renderBoard() {
+    const board = state.chess.board;
+    const legal = state.status ? state.status.legalMoves : [];
+    const selectedMoves =
+      state.selectedSq !== -1 ? legal.filter((m) => m.from === state.selectedSq) : [];
+    const targetMap = new Map();
+    for (const m of selectedMoves) {
+      if (!targetMap.has(m.to)) targetMap.set(m.to, m);
+    }
+
+    const checkedKingSq =
+      state.status && state.status.inCheck ? E.findKing(board, state.chess.turn) : -1;
+    const lastMove = state.chess.lastMove;
+    const flipped = state.playerColor === "b";
+
+    const frag = document.createDocumentFragment();
+
+    for (let viewIdx = 0; viewIdx < 64; viewIdx++) {
+      const vr = Math.floor(viewIdx / 8);
+      const vc = viewIdx % 8;
+      const r = flipped ? 7 - vr : vr;
+      const c = flipped ? 7 - vc : vc;
+      const sq = r * 8 + c;
+
+      const isLight = (r + c) % 2 === 0;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `sq ${isLight ? "sq--light" : "sq--dark"}`;
+      btn.dataset.sq = String(sq);
+
+      const fileChar = "abcdefgh"[c];
+      const rankChar = String(8 - r);
+      btn.setAttribute("aria-label", `${fileChar}${rankChar}`);
+
+      if (sq === state.selectedSq) btn.classList.add("sq--selected");
+      if (lastMove && (sq === lastMove.from || sq === lastMove.to)) btn.classList.add("sq--last");
+      if (sq === checkedKingSq) btn.classList.add("sq--check");
+      if (state.hintMove && (sq === state.hintMove.from || sq === state.hintMove.to)) {
+        btn.classList.add("sq--hint");
+      }
+
+      if (vc === 0) {
+        const rankEl = document.createElement("span");
+        rankEl.className = "sq-coord-rank";
+        rankEl.textContent = rankChar;
+        btn.appendChild(rankEl);
+      }
+      if (vr === 7) {
+        const fileEl = document.createElement("span");
+        fileEl.className = "sq-coord-file";
+        fileEl.textContent = fileChar;
+        btn.appendChild(fileEl);
+      }
+
+      const piece = board[sq];
+      if (piece) {
+        btn.insertAdjacentHTML("beforeend", P.buildPieceSvg(piece));
+      }
+
+      const targetMove = targetMap.get(sq);
+      if (targetMove) {
+        const indicator = document.createElement("span");
+        indicator.className = piece || targetMove.flags === "ep" ? "legal-cap" : "legal-dot";
+        btn.appendChild(indicator);
+      }
+
+      frag.appendChild(btn);
+    }
+
+    elBoard.innerHTML = "";
+    elBoard.appendChild(frag);
+  }
+
+  function renderAll() {
+    renderBoard();
+    renderCapturedAndMaterial();
+    renderClocks();
+    renderStatusBanner();
+  }
+
+  function handleSquareTap(sq) {
+    A.unlock();
+    if (
+      state.gameOver ||
+      state.paused ||
+      state.aiThinking ||
+      state.adInFlight ||
+      state.pendingPromo ||
+      state.chess.turn !== state.playerColor
+    ) {
+      return;
+    }
+
+    const piece = state.chess.board[sq];
+    const legal = state.status.legalMoves;
+
+    if (state.selectedSq !== -1) {
+      if (sq === state.selectedSq) {
+        state.selectedSq = -1;
+        renderBoard();
+        return;
+      }
+
+      const matching = legal.filter((m) => m.from === state.selectedSq && m.to === sq);
+      if (matching.length > 0) {
+        if (matching.length > 1 || matching[0].promo) {
+          openPromotionSelector(matching);
+        } else {
+          executeMove(matching[0], true);
+        }
+        return;
+      }
+    }
+
+    if (piece && E.pieceColor(piece) === state.playerColor) {
+      const hasMoves = legal.some((m) => m.from === sq);
+      state.selectedSq = sq;
+      if (hasMoves) A.playSelect();
+      renderBoard();
+    } else if (state.selectedSq !== -1) {
+      state.selectedSq = -1;
+      renderBoard();
+    }
+  }
+
+  function openPromotionSelector(promoMoves) {
+    state.pendingPromo = promoMoves;
+    elPromoOptions.innerHTML = "";
+    for (const move of promoMoves) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "promo-btn";
+      btn.innerHTML = P.buildPieceSvg(move.promo);
+      btn.addEventListener("click", () => {
+        modalPromo.classList.add("hidden");
+        state.pendingPromo = null;
+        executeMove(move, true);
+      });
+      elPromoOptions.appendChild(btn);
+    }
+    modalPromo.classList.remove("hidden");
+  }
+
+  function executeMove(move, byPlayer) {
+    state.selectedSq = -1;
+    state.hintMove = null;
+
+    if (byPlayer && !state.matchStarted) {
+      state.matchStarted = true;
+      state.lastTickMs = performance.now();
+    }
+
+    state.chess = E.makeMove(state.chess, move);
+    state.status = E.getGameStatus(state.chess);
+
+    if (state.status.over) {
+      if (move.captured) A.playCapture();
+      else A.playMove();
+      renderAll();
+      finishGame(state.status.winner, state.status.reason);
+      return;
+    }
+
+    if (state.status.inCheck) {
+      A.playCheck();
+    } else if (move.promo) {
+      A.playPromote();
+    } else if (move.flags === "castleK" || move.flags === "castleQ") {
+      A.playCastle();
+    } else if (move.captured) {
+      A.playCapture();
+    } else {
+      A.playMove();
+    }
+
+    renderAll();
+
+    if (state.chess.turn !== state.playerColor) {
+      scheduleAiTurn();
+    }
+  }
+
+  function scheduleAiTurn() {
+    if (state.gameOver || state.paused || state.aiThinking) return;
+    if (state.chess.turn === state.playerColor) return;
+
+    state.aiThinking = true;
+    renderStatusBanner();
+    const token = state.matchToken;
+
+    setTimeout(() => {
+      if (token !== state.matchToken || state.gameOver) {
+        state.aiThinking = false;
+        return;
+      }
+      if (state.paused || state.adInFlight) {
+        state.aiThinking = false;
+        renderStatusBanner();
+        return;
+      }
+
+      const aiMove = AI.chooseBestMove(state.chess, state.difficulty);
+      state.aiThinking = false;
+      if (aiMove) {
+        executeMove(aiMove, false);
+      } else {
+        renderAll();
+      }
+    }, 140);
+  }
+
+  function finishGame(winner, reason) {
+    state.gameOver = true;
+    state.aiThinking = false;
+    renderAll();
+
+    const badge = document.getElementById("gameover-badge");
+    const title = document.getElementById("gameover-title");
+    const sub = document.getElementById("gameover-reason");
+    const goPlayer = document.getElementById("go-clock-player");
+    const goOpp = document.getElementById("go-clock-opponent");
+
+    const reasonText = {
+      checkmate: "Checkmate",
+      stalemate: "Draw by Stalemate",
+      insufficient: "Draw by Insufficient Material",
+      "fifty-move": "Draw by 50-Move Rule",
+      timeout: "Time Out (00:00)",
+    }[reason] || "Match Complete";
+
+    if (winner === state.playerColor) {
+      badge.textContent = "🏆";
+      title.textContent = "Victory!";
+      A.playGameOver("win");
+    } else if (winner === "draw") {
+      badge.textContent = "🤝";
+      title.textContent = "Draw Match";
+      A.playGameOver("draw");
+    } else {
+      badge.textContent = "⏱️";
+      title.textContent = reason === "timeout" ? "Time Expired" : "Defeat";
+      A.playGameOver("loss");
+    }
+
+    sub.textContent = reasonText;
+    goPlayer.textContent = formatClock(state.clocksMs[state.playerColor]);
+    goOpp.textContent = formatClock(state.clocksMs[E.opponent(state.playerColor)]);
+    modalGameOver.classList.remove("hidden");
+  }
+
+  // Blitz Clock Loop
+  setInterval(() => {
+    const now = performance.now();
+    const dt = now - state.lastTickMs;
+    state.lastTickMs = now;
+
+    if (
+      !state.matchStarted ||
+      state.paused ||
+      state.gameOver ||
+      state.adInFlight ||
+      state.pendingPromo
+    ) {
+      return;
+    }
+
+    const active = state.chess.turn;
+    state.clocksMs[active] = Math.max(0, state.clocksMs[active] - dt);
+
+    const secLeft = Math.ceil(state.clocksMs[active] / 1000);
+    if (secLeft <= 10 && secLeft > 0 && secLeft < state.lastLowSec[active]) {
+      state.lastLowSec[active] = secLeft;
+      if (active === state.playerColor) {
+        A.playLowTime();
+      }
+    }
+
+    renderClocks();
+
+    if (state.clocksMs[active] <= 0) {
+      finishGame(E.opponent(active), "timeout");
+    }
+  }, 100);
+
+  // Monetag SDK (//libtl.com/sdk.js, Zone 12401858) with graceful local fallback
+  function runMonetagAd(purposeLabel, onComplete) {
+    if (state.adInFlight) return;
+    state.adInFlight = true;
+    A.setPaused(true);
+
+    let done = false;
+    let fallbackTimer = null;
+
+    function finishOnce() {
+      if (done) return;
+      done = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      modalAd.classList.add("hidden");
+      state.adInFlight = false;
+      state.lastTickMs = performance.now();
+      A.setPaused(state.paused);
+      renderStatusBanner();
+      if (typeof onComplete === "function") onComplete();
+    }
+
+    if (typeof global.show_12401858 === "function") {
+      fallbackTimer = setTimeout(finishOnce, 6000);
+      try {
+        Promise.resolve(global.show_12401858())
+          .then(finishOnce)
+          .catch(finishOnce);
+        return;
+      } catch (_) {
+        finishOnce();
+        return;
+      }
+    }
+
+    // Simulated fallback when SDK is blocked or offline (e.g. localhost)
+    const adSub = document.getElementById("ad-sub");
+    const adCount = document.getElementById("ad-countdown");
+    const adFill = document.getElementById("ad-progress-fill");
+    adSub.textContent = purposeLabel;
+    adFill.style.width = "0%";
+    adCount.textContent = "3s";
+    modalAd.classList.remove("hidden");
+
+    let step = 0;
+    const simInterval = setInterval(() => {
+      step += 1;
+      const pct = Math.min(100, (step / 12) * 100);
+      adFill.style.width = `${pct}%`;
+      adCount.textContent = `${Math.max(1, Math.ceil((12 - step) / 4))}s`;
+      if (step >= 12) {
+        clearInterval(simInterval);
+        finishOnce();
+      }
+    }, 200);
+  }
+
+  // Event Bindings
+  elBoard.addEventListener("click", (e) => {
+    const sqEl = e.target.closest(".sq");
+    if (!sqEl) return;
+    const sq = Number(sqEl.dataset.sq);
+    if (!Number.isNaN(sq)) handleSquareTap(sq);
+  });
+
+  btnMute.addEventListener("click", () => {
+    A.setMuted(!A.isMuted());
+    updateMuteButton();
+    if (!A.isMuted()) {
+      A.unlock();
+      A.playSelect();
+    }
+  });
+
+  function openNewMatchModal() {
+    state.pendingDiff = state.difficulty;
+    state.pendingSide = state.playerColor;
+    document.querySelectorAll("#diff-selector .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.diff === state.pendingDiff);
+    });
+    document.querySelectorAll("#side-selector .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.side === state.pendingSide);
+    });
+    modalNewMatch.classList.remove("hidden");
+  }
+
+  btnDifficulty.addEventListener("click", openNewMatchModal);
+  btnNewMatch.addEventListener("click", openNewMatchModal);
+
+  document.getElementById("diff-selector").addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    state.pendingDiff = btn.dataset.diff;
+    document.querySelectorAll("#diff-selector .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b === btn);
+    });
+  });
+
+  document.getElementById("side-selector").addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    state.pendingSide = btn.dataset.side;
+    document.querySelectorAll("#side-selector .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b === btn);
+    });
+  });
+
+  document.getElementById("btn-start-match").addEventListener("click", () => {
+    const shouldShowAd = state.matchStarted || state.gameOver;
+    modalNewMatch.classList.add("hidden");
+    if (shouldShowAd) {
+      runMonetagAd("Starting new Blitz match...", () => {
+        initMatch(state.pendingSide, state.pendingDiff);
+      });
+    } else {
+      initMatch(state.pendingSide, state.pendingDiff);
+    }
+  });
+
+  document.getElementById("btn-cancel-new").addEventListener("click", () => {
+    modalNewMatch.classList.add("hidden");
+  });
+
+  document.getElementById("btn-play-again").addEventListener("click", () => {
+    modalGameOver.classList.add("hidden");
+    runMonetagAd("Preparing next Blitz match...", () => {
+      initMatch(state.playerColor, state.difficulty);
+    });
+  });
+
+  document.getElementById("btn-change-setup").addEventListener("click", () => {
+    modalGameOver.classList.add("hidden");
+    openNewMatchModal();
+  });
+
+  btnHint.addEventListener("click", () => {
+    if (
+      state.gameOver ||
+      state.aiThinking ||
+      state.adInFlight ||
+      state.chess.turn !== state.playerColor
+    ) {
+      return;
+    }
+    runMonetagAd("Unlocking Best Move Hint...", () => {
+      if (state.gameOver || state.chess.turn !== state.playerColor) return;
+      const best = AI.getBestMoveHint(state.chess);
+      if (best) {
+        state.hintMove = best;
+        state.selectedSq = best.from;
+        renderBoard();
+        showToast(`💡 Hint: ${E.sqToAlgebraic(best.from)} → ${E.sqToAlgebraic(best.to)}`);
+      }
+    });
+  });
+
+  // TapZone Pause Hooks
+  global.TapZonePauseHooks = {
+    isActive() {
+      return !state.gameOver;
+    },
+    onPause() {
+      state.paused = true;
+      A.setPaused(true);
+    },
+    onResume() {
+      state.paused = false;
+      state.lastTickMs = performance.now();
+      A.setPaused(false);
+      renderClocks();
+      if (!state.gameOver && state.chess.turn !== state.playerColor && !state.aiThinking) {
+        scheduleAiTurn();
+      }
+    },
+    onRestart() {
+      initMatch(state.playerColor, state.difficulty);
+    },
+    onUnlock() {
+      state.aiThinking = false;
+      state.adInFlight = false;
+    },
+  };
+
+  // Boot
+  try {
+    global.Telegram?.WebApp?.ready?.();
+    global.Telegram?.WebApp?.expand?.();
+  } catch (_) {}
+
+  updateMuteButton();
+  initMatch("w", "club");
+})(window);
