@@ -973,14 +973,52 @@ body {
   color: var(--accent-cyan);
 }
 
+.hero-banner-wrap {
+  width: 100%;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1.5px solid rgba(245, 185, 66, 0.45);
+  background: radial-gradient(circle at 50% 25%, #231b10, #070a12 80%);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  flex-shrink: 0;
+}
+
+.hero-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 420 / 122;
+}
+
 .setup-card {
-  padding: 9px 10px;
-  border-radius: 14px;
-  background: var(--bg-surface);
+  padding: 7px 9px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(18, 23, 38, 0.82), rgba(10, 13, 22, 0.88));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
+}
+
+.setup-card--inline {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.setup-chip-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1.5;
+  min-width: 0;
+}
+
+.setup-chip-group--side {
+  flex: 1;
 }
 
 .setup-row {
@@ -991,12 +1029,12 @@ body {
 }
 
 .setup-lbl {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
-  color: var(--text-muted);
+  color: var(--accent-gold);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  min-width: 56px;
+  flex-shrink: 0;
 }
 
 .segmented-row--compact {

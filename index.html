@@ -21,34 +21,38 @@
   </div>
 
   <div id="app" class="app-shell">
-    <!-- START SCREEN (4 Game Modes) -->
+    <!-- START SCREEN (3D Royal Arena Hero + 4 Game Modes) -->
     <section id="screen-start" class="screen-start" aria-label="Mode Selection">
       <div class="start-header">
         <div class="start-logo-row">
           <span class="brand-bolt" aria-hidden="true">⚡</span>
           <div>
             <h1 class="start-title">3-MIN BLITZ CHESS</h1>
-            <p class="start-sub">TapZone Arcade · Official Rules</p>
+            <p class="start-sub">Royal 3D Arena · Official Rules</p>
           </div>
         </div>
-        <button id="btn-start-mute" class="icon-btn" type="button" aria-label="Toggle Sound">🔊</button>
+        <button id="btn-start-mute" class="icon-btn" type="button" aria-label="Toggle Audio">🔊</button>
       </div>
 
-      <!-- Setup Strip: AI Difficulty & Side -->
-      <div class="setup-card">
-        <div class="setup-row">
-          <span class="setup-lbl">AI Level</span>
+      <!-- Animated 3D Royal Arena Hero Banner -->
+      <div class="hero-banner-wrap">
+        <canvas id="chessHeroCanvas" class="hero-canvas" width="420" height="122" aria-label="3D Royal Chess Arena"></canvas>
+      </div>
+
+      <!-- Compact Inline AI Level & Side Chips -->
+      <div class="setup-card setup-card--inline">
+        <div class="setup-chip-group">
+          <span class="setup-lbl">AI</span>
           <div class="segmented-row segmented-row--compact" id="start-diff-selector">
             <button type="button" class="seg-btn" data-diff="casual">Casual</button>
             <button type="button" class="seg-btn active" data-diff="club">Club</button>
             <button type="button" class="seg-btn" data-diff="master">Master</button>
           </div>
         </div>
-        <div class="setup-row">
-          <span class="setup-lbl">Side</span>
+        <div class="setup-chip-group setup-chip-group--side">
           <div class="segmented-row segmented-row--compact" id="start-side-selector">
-            <button type="button" class="seg-btn active" data-side="w">♔ White</button>
-            <button type="button" class="seg-btn" data-side="b">♚ Black</button>
+            <button type="button" class="seg-btn active" data-side="w">♔ W</button>
+            <button type="button" class="seg-btn" data-side="b">♚ B</button>
           </div>
         </div>
       </div>

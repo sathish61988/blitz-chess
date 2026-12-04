@@ -1,31 +1,36 @@
-// Procedural Web Audio API sound effects for 3-Minute Blitz Chess
+// Procedural Web Audio API SFX & Royal Tournament BGM for 3-Minute Blitz Chess
 (function (global) {
   "use strict";
 
   let ctx = null;
   let muted = false;
   let paused = false;
+  let bgmStarted = false;
+  let bgmTimer = null;
+  let bgmStep = 0;
+  let tensionMode = false;
 
   try {
     muted = localStorage.getItem("blitz_chess_muted") === "1";
   } catch (_) {}
 
   function ensureContext() {
-    if (muted || paused) return null;
     if (!ctx) {
       const AC = global.AudioContext || global.webkitAudioContext;
       if (!AC) return null;
       ctx = new AC();
     }
-    if (ctx.state === "suspended") {
+    if (!muted && !paused && ctx.state === "suspended") {
       ctx.resume().catch(() => {});
     }
     return ctx;
   }
 
   function unlock() {
-    if (muted || paused) return;
-    ensureContext();
+    const c = ensureContext();
+    if (c && !bgmStarted) {
+      startBgmLoop();
+    }
   }
 
   function tone({
@@ -36,6 +41,7 @@
     gain = 0.14,
     delay = 0,
   }) {
+    if (muted || paused) return;
     const c = ensureContext();
     if (!c) return;
     const now = c.currentTime + delay;
@@ -56,6 +62,7 @@
   }
 
   function noiseBurst({ duration = 0.045, filterFreq = 900, gain = 0.1, delay = 0 }) {
+    if (muted || paused) return;
     const c = ensureContext();
     if (!c) return;
     const sampleRate = c.sampleRate;
@@ -82,6 +89,70 @@
     filter.connect(g);
     g.connect(c.destination);
     src.start(now);
+  }
+
+  // Atmospheric Royal Tournament Synth Pad + Subtle Rhythmic Pulse
+  const CHORDS = [
+    [130.81, 196.0, 233.08, 311.13], // Cm7
+    [116.54, 174.61, 207.65, 293.66], // Bb6/9
+    [103.83, 155.56, 196.0, 261.63], // Abmaj7
+    [98.0, 146.83, 196.0, 246.94],   // Gsus/G
+  ];
+
+  function playPadChord(freqs, durSec) {
+    if (muted || paused) return;
+    const c = ensureContext();
+    if (!c || c.state !== "running") return;
+    const now = c.currentTime;
+    for (let i = 0; i < freqs.length; i++) {
+      const osc = c.createOscillator();
+      const g = c.createGain();
+      osc.type = i === 0 ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(freqs[i], now);
+      const peak = i === 0 ? 0.032 : 0.018;
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(peak, now + 0.35);
+      g.gain.setValueAtTime(peak * 0.8, now + durSec - 0.35);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+      osc.connect(g);
+      g.connect(c.destination);
+      osc.start(now);
+      osc.stop(now + durSec + 0.04);
+    }
+  }
+
+  function scheduleBgmTick() {
+    if (bgmTimer) clearTimeout(bgmTimer);
+    const intervalMs = tensionMode ? 480 : 720;
+    bgmTimer = setTimeout(() => {
+      if (!muted && !paused && ctx && ctx.state === "running") {
+        const chordIdx = Math.floor(bgmStep / 4) % CHORDS.length;
+        const chord = CHORDS[chordIdx];
+        if (bgmStep % 4 === 0) {
+          playPadChord(chord, (intervalMs * 4) / 1000);
+        }
+        // Subtle tournament pulse
+        const pulseNote = chord[(bgmStep % 3) + 1] * (tensionMode ? 2 : 1);
+        tone({
+          freq: pulseNote,
+          type: "sine",
+          duration: 0.14,
+          gain: tensionMode ? 0.024 : 0.014,
+        });
+        bgmStep++;
+      }
+      scheduleBgmTick();
+    }, intervalMs);
+  }
+
+  function startBgmLoop() {
+    if (bgmStarted) return;
+    bgmStarted = true;
+    scheduleBgmTick();
+  }
+
+  function setTension(val) {
+    tensionMode = Boolean(val);
   }
 
   function playSelect() {
@@ -141,6 +212,13 @@
     try {
       localStorage.setItem("blitz_chess_muted", muted ? "1" : "0");
     } catch (_) {}
+    if (ctx) {
+      if (muted && ctx.state === "running") {
+        ctx.suspend().catch(() => {});
+      } else if (!muted && !paused && ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+      }
+    }
   }
 
   function isMuted() {
@@ -149,10 +227,23 @@
 
   function setPaused(val) {
     paused = Boolean(val);
+    if (ctx) {
+      if (paused && ctx.state === "running") {
+        ctx.suspend().catch(() => {});
+      } else if (!paused && !muted && ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+      }
+    }
   }
+
+  // Auto-unlock on first pointer/touch gesture
+  ["pointerdown", "touchstart", "keydown"].forEach((evt) => {
+    global.addEventListener(evt, unlock, { once: true, passive: true });
+  });
 
   global.BlitzAudio = {
     unlock,
+    setTension,
     playSelect,
     playMove,
     playCapture,

@@ -145,6 +145,7 @@
     state.pendingPromo = null;
     state.lastTickMs = performance.now();
     state.lastLowSec = { w: 10, b: 10 };
+    if (typeof A.setTension === "function") A.setTension(false);
 
     modalPromo.classList.add("hidden");
     modalGameOver.classList.add("hidden");
@@ -634,6 +635,10 @@
     state.clocksMs[active] = Math.max(0, state.clocksMs[active] - dt);
 
     const secLeft = Math.ceil(state.clocksMs[active] / 1000);
+    if (typeof A.setTension === "function") {
+      const minMs = Math.min(state.clocksMs.w, state.clocksMs.b);
+      A.setTension(minMs <= 30000);
+    }
     if (secLeft <= 10 && secLeft > 0 && secLeft < state.lastLowSec[active]) {
       state.lastLowSec[active] = secLeft;
       if (active === state.playerColor) {
@@ -825,6 +830,175 @@
       requestAnimationFrame(tick);
     }
     requestAnimationFrame(tick);
+  })();
+
+  // Animated 3D Royal Arena Hero Banner on Start Screen
+  (function initHeroBanner() {
+    const canvas = document.getElementById("chessHeroCanvas");
+    if (!canvas) return;
+    const c = canvas.getContext("2d");
+    if (!c) return;
+    const W = canvas.width;
+    const H = canvas.height;
+    const sparks = Array.from({ length: 16 }, () => ({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      r: 1 + Math.random() * 1.8,
+      vy: -0.25 - Math.random() * 0.35,
+      a: 0.25 + Math.random() * 0.55,
+    }));
+
+    function drawHero(now) {
+      if (state.screen === "start") {
+        const t = now * 0.001;
+        c.clearRect(0, 0, W, H);
+
+        // Obsidian & gold radial backdrop
+        const bg = c.createRadialGradient(W * 0.26, H * 0.2, 10, W * 0.45, H * 0.55, W * 0.8);
+        bg.addColorStop(0, "#382811");
+        bg.addColorStop(0.45, "#141a29");
+        bg.addColorStop(1, "#05070d");
+        c.fillStyle = bg;
+        c.fillRect(0, 0, W, H);
+
+        // Volumetric spotlight rays
+        const beam = c.createLinearGradient(W * 0.26, 0, W * 0.26, H);
+        beam.addColorStop(0, "rgba(253, 224, 71, 0.28)");
+        beam.addColorStop(1, "rgba(245, 185, 66, 0)");
+        c.fillStyle = beam;
+        c.beginPath();
+        c.moveTo(W * 0.16, 0);
+        c.lineTo(W * 0.36, 0);
+        c.lineTo(W * 0.52, H);
+        c.lineTo(W * 0.02, H);
+        c.closePath();
+        c.fill();
+
+        // 3D perspective chessboard on left half
+        const topY = H * 0.58;
+        const botY = H * 0.96;
+        const cx = W * 0.26;
+        const topW = 112;
+        const botW = 168;
+        for (let r = 0; r < 3; r++) {
+          const r0 = r / 3;
+          const r1 = (r + 1) / 3;
+          const y0 = topY + (botY - topY) * r0;
+          const y1 = topY + (botY - topY) * r1;
+          const w0 = topW + (botW - topW) * r0;
+          const w1 = topW + (botW - topW) * r1;
+          for (let col = 0; col < 5; col++) {
+            const c0 = col / 5;
+            const c1 = (col + 1) / 5;
+            c.fillStyle = (r + col) % 2 === 0 ? "#f3eedc" : "#5c3a21";
+            c.beginPath();
+            c.moveTo(cx - w0 * 0.5 + w0 * c0, y0);
+            c.lineTo(cx - w0 * 0.5 + w0 * c1, y0);
+            c.lineTo(cx - w1 * 0.5 + w1 * c1, y1);
+            c.lineTo(cx - w1 * 0.5 + w1 * c0, y1);
+            c.closePath();
+            c.fill();
+          }
+        }
+
+        // Sculpted Gold Knight & Obsidian King with gentle float
+        const bob1 = Math.sin(t * 2) * 2;
+        const bob2 = Math.cos(t * 1.8) * 2;
+
+        // Gold Knight
+        const kx = cx - 28;
+        const ky = H * 0.74 + bob1;
+        c.fillStyle = "rgba(0,0,0,0.5)";
+        c.beginPath();
+        c.ellipse(kx, H * 0.77, 15, 4.5, 0, 0, Math.PI * 2);
+        c.fill();
+        const kGrad = c.createLinearGradient(kx - 12, ky - 44, kx + 14, ky);
+        kGrad.addColorStop(0, "#fef9c3");
+        kGrad.addColorStop(0.5, "#f59e0b");
+        kGrad.addColorStop(1, "#78350f");
+        c.fillStyle = kGrad;
+        c.strokeStyle = "#fef08a";
+        c.lineWidth = 1.4;
+        c.beginPath();
+        c.moveTo(kx - 12, ky);
+        c.lineTo(kx + 12, ky);
+        c.lineTo(kx + 9, ky - 14);
+        c.quadraticCurveTo(kx + 16, ky - 32, kx + 2, ky - 42);
+        c.lineTo(kx - 14, ky - 32);
+        c.quadraticCurveTo(kx - 14, ky - 23, kx - 5, ky - 22);
+        c.closePath();
+        c.fill();
+        c.stroke();
+
+        // Obsidian King
+        const gx = cx + 24;
+        const gy = H * 0.78 + bob2;
+        c.fillStyle = "rgba(0,0,0,0.55)";
+        c.beginPath();
+        c.ellipse(gx, H * 0.81, 17, 5, 0, 0, Math.PI * 2);
+        c.fill();
+        const gGrad = c.createLinearGradient(gx - 14, gy - 54, gx + 14, gy);
+        gGrad.addColorStop(0, "#475569");
+        gGrad.addColorStop(0.5, "#1e293b");
+        gGrad.addColorStop(1, "#020617");
+        c.fillStyle = gGrad;
+        c.strokeStyle = "#fcd34d";
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.moveTo(gx, gy - 58);
+        c.lineTo(gx, gy - 46);
+        c.moveTo(gx - 5, gy - 53);
+        c.lineTo(gx + 5, gy - 53);
+        c.stroke();
+        c.beginPath();
+        c.moveTo(gx - 13, gy);
+        c.lineTo(gx + 13, gy);
+        c.lineTo(gx + 9, gy - 16);
+        c.quadraticCurveTo(gx + 17, gy - 34, gx + 7, gy - 43);
+        c.quadraticCurveTo(gx, gy - 48, gx - 7, gy - 43);
+        c.quadraticCurveTo(gx - 17, gy - 34, gx - 9, gy - 16);
+        c.closePath();
+        c.fill();
+        c.stroke();
+
+        // Metallic 3D "BLITZ CHESS" Crest on right half
+        c.save();
+        const tx = W * 0.72;
+        c.textAlign = "center";
+        c.fillStyle = "rgba(245, 185, 66, 0.22)";
+        c.font = "900 11px -apple-system, BlinkMacSystemFont, sans-serif";
+        c.fillStyle = "#00f0ff";
+        c.fillText("ROYAL 3D ARENA", tx, H * 0.31);
+
+        const titleG = c.createLinearGradient(tx, H * 0.38, tx, H * 0.62);
+        titleG.addColorStop(0, "#fef9c3");
+        titleG.addColorStop(0.5, "#f5b942");
+        titleG.addColorStop(1, "#b45309");
+        c.fillStyle = titleG;
+        c.font = "900 24px -apple-system, BlinkMacSystemFont, sans-serif";
+        c.shadowColor = "rgba(0,0,0,0.75)";
+        c.shadowBlur = 8;
+        c.fillText("BLITZ CHESS", tx, H * 0.54);
+
+        c.shadowBlur = 0;
+        c.fillStyle = "#cbd5e1";
+        c.font = "700 11px -apple-system, BlinkMacSystemFont, sans-serif";
+        c.fillText("⚡ 3-MINUTE TOURNAMENT", tx, H * 0.73);
+        c.restore();
+
+        // Floating golden sparks
+        for (const s of sparks) {
+          s.y += s.vy;
+          if (s.y < -4) { s.y = H + 4; s.x = Math.random() * W; }
+          c.fillStyle = `rgba(253, 224, 71, ${s.a})`;
+          c.beginPath();
+          c.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          c.fill();
+        }
+      }
+      requestAnimationFrame(drawHero);
+    }
+    requestAnimationFrame(drawHero);
   })();
 
   document.getElementById("btn-modes-back").addEventListener("click", () => showScreen("start"));
