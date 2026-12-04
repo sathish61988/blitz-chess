@@ -9,6 +9,10 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <!-- Volumetric Overhead Spotlight & Floating Dust Canvas -->
+  <div class="royal-spotlight" aria-hidden="true"></div>
+  <canvas id="ambientCanvas" class="ambient-canvas" aria-hidden="true"></canvas>
+
   <!-- Live TapZone Economy HUD (Top-Center) -->
   <div id="tz-economy-hud" class="tz-prize-hud" aria-label="TapZone Balance">
     <span class="tz-hud-coins">🪙 <span id="tzHudCoins">100</span></span>
@@ -116,6 +120,7 @@
         </div>
 
         <div class="header-controls">
+          <button id="btn-camera-toggle" class="pill-btn pill-btn--gold" type="button" title="Toggle 3D / Top View">3D</button>
           <button id="btn-modes-back" class="pill-btn" type="button" title="Back to Modes">Modes</button>
           <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle Sound" title="Toggle Sound">🔊</button>
           <button id="btnPauseGame" class="icon-btn" type="button" aria-label="Pause Game" title="Pause">⏸</button>
@@ -140,10 +145,13 @@
         </div>
       </section>
 
-      <!-- 8x8 Tournament Chessboard -->
+      <!-- 8x8 3D Tournament Chessboard -->
       <main class="board-stage">
-        <div class="board-frame">
-          <div id="chessboard" class="chessboard" role="grid" aria-label="8 by 8 Chessboard"></div>
+        <div class="board-perspective" id="boardPerspective">
+          <div class="board-frame" id="boardFrame">
+            <div id="chessboard" class="chessboard" role="grid" aria-label="8 by 8 Chessboard"></div>
+            <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
+          </div>
         </div>
         <div id="status-banner" class="status-banner" aria-live="polite">
           Your turn · Clocks start on your first move

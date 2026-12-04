@@ -58,6 +58,10 @@
 
   const btnMute = document.getElementById("btn-mute");
   const btnStartMute = document.getElementById("btn-start-mute");
+  const btnCameraToggle = document.getElementById("btn-camera-toggle");
+  const elBoardPerspective = document.getElementById("boardPerspective");
+  const elBoardFrame = document.getElementById("boardFrame");
+  const elFxLayer = document.getElementById("fx-layer");
   const btnHint = document.getElementById("btn-hint");
   const lblHintText = document.getElementById("lbl-hint-text");
   const lblHintChip = document.getElementById("lbl-hint-chip");
@@ -216,8 +220,8 @@
     elClockPlayer.classList.toggle("running", state.matchStarted && isPlayerTurn && !state.paused);
     elClockOpponent.classList.toggle("running", state.matchStarted && isOppTurn && !state.paused);
 
-    elClockPlayer.classList.toggle("low-time", state.matchStarted && pMs <= 10000 && !state.gameOver);
-    elClockOpponent.classList.toggle("low-time", state.matchStarted && oMs <= 10000 && !state.gameOver);
+    elClockPlayer.classList.toggle("low-time", state.matchStarted && pMs <= 20000 && !state.gameOver);
+    elClockOpponent.classList.toggle("low-time", state.matchStarted && oMs <= 20000 && !state.gameOver);
   }
 
   function renderStatusBanner() {
@@ -390,6 +394,77 @@
     modalPromo.classList.remove("hidden");
   }
 
+  function sqToViewPos(sq) {
+    const r = Math.floor(sq / 8);
+    const c = sq % 8;
+    const flipped = state.playerColor === "b";
+    const vr = flipped ? 7 - r : r;
+    const vc = flipped ? 7 - c : c;
+    return { vr, vc };
+  }
+
+  function animatePieceGlide(move) {
+    if (!elFxLayer || !move) return;
+    const fromPos = sqToViewPos(move.from);
+    const toPos = sqToViewPos(move.to);
+    const cellPct = 12.5;
+    const ghost = document.createElement("div");
+    ghost.className = "fx-glide-piece";
+    ghost.style.width = `${cellPct}%`;
+    ghost.style.height = `${cellPct}%`;
+    ghost.style.left = `${fromPos.vc * cellPct}%`;
+    ghost.style.top = `${fromPos.vr * cellPct}%`;
+    ghost.innerHTML = P.buildPieceSvg(move.promo || move.piece);
+    elFxLayer.appendChild(ghost);
+
+    const dx = (toPos.vc - fromPos.vc) * 100;
+    const dy = (toPos.vr - fromPos.vr) * 100;
+    requestAnimationFrame(() => {
+      ghost.style.transform = `translate(${dx}%, ${dy}%)`;
+    });
+    setTimeout(() => {
+      ghost.remove();
+    }, 220);
+  }
+
+  function spawnCaptureBurst(sq) {
+    if (!elFxLayer) return;
+    const { vr, vc } = sqToViewPos(sq);
+    const cx = (vc + 0.5) * 12.5;
+    const cy = (vr + 0.5) * 12.5;
+    for (let i = 0; i < 12; i++) {
+      const spark = document.createElement("span");
+      spark.className = "fx-spark";
+      spark.style.left = `${cx}%`;
+      spark.style.top = `${cy}%`;
+      const angle = (Math.PI * 2 * i) / 12 + Math.random() * 0.3;
+      const dist = 18 + Math.random() * 26;
+      spark.style.setProperty("--tx", `${Math.cos(angle) * dist}px`);
+      spark.style.setProperty("--ty", `${Math.sin(angle) * dist}px`);
+      elFxLayer.appendChild(spark);
+      setTimeout(() => spark.remove(), 500);
+    }
+    if (elBoardFrame) {
+      elBoardFrame.classList.remove("shake-board");
+      void elBoardFrame.offsetWidth;
+      elBoardFrame.classList.add("shake-board");
+    }
+  }
+
+  function spawnCheckmateConfetti() {
+    const colors = ["#fcd34d", "#f59e0b", "#00f0ff", "#34d399", "#f8fafc"];
+    for (let i = 0; i < 28; i++) {
+      const c = document.createElement("span");
+      c.className = "fx-confetti";
+      c.style.left = `${Math.random() * 100}vw`;
+      c.style.background = colors[i % colors.length];
+      c.style.animationDelay = `${Math.random() * 0.45}s`;
+      c.style.animationDuration = `${1.6 + Math.random() * 1.1}s`;
+      document.body.appendChild(c);
+      setTimeout(() => c.remove(), 2900);
+    }
+  }
+
   function executeMove(move, byPlayer) {
     state.selectedSq = -1;
     state.hintMove = null;
@@ -399,12 +474,20 @@
       state.lastTickMs = performance.now();
     }
 
+    animatePieceGlide(move);
+    if (move.captured) {
+      spawnCaptureBurst(move.to);
+    }
+
     state.chess = E.makeMove(state.chess, move);
     state.status = E.getGameStatus(state.chess);
 
     if (state.status.over) {
       if (move.captured) A.playCapture();
       else A.playMove();
+      if (state.status.reason === "checkmate" && state.status.winner === state.playerColor) {
+        spawnCheckmateConfetti();
+      }
       renderAll();
       finishGame(state.status.winner, state.status.reason);
       return;
@@ -698,6 +781,51 @@
 
   btnMute.addEventListener("click", toggleMute);
   btnStartMute.addEventListener("click", toggleMute);
+
+  if (btnCameraToggle && elBoardPerspective) {
+    btnCameraToggle.addEventListener("click", () => {
+      const isTop = elBoardPerspective.classList.toggle("top-view");
+      btnCameraToggle.textContent = isTop ? "Top" : "3D";
+    });
+  }
+
+  // Ambient floating dust particles
+  (function initAmbientDust() {
+    const canvas = document.getElementById("ambientCanvas");
+    if (!canvas) return;
+    const c = canvas.getContext("2d");
+    if (!c) return;
+    let w = (canvas.width = global.innerWidth);
+    let h = (canvas.height = global.innerHeight);
+    global.addEventListener("resize", () => {
+      w = canvas.width = global.innerWidth;
+      h = canvas.height = global.innerHeight;
+    });
+    const motes = Array.from({ length: 24 }, () => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      r: 0.8 + Math.random() * 1.6,
+      vx: (Math.random() - 0.5) * 0.25,
+      vy: -0.15 - Math.random() * 0.25,
+      a: 0.15 + Math.random() * 0.35,
+    }));
+    function tick() {
+      c.clearRect(0, 0, w, h);
+      for (const m of motes) {
+        m.x += m.vx;
+        m.y += m.vy;
+        if (m.y < -5) { m.y = h + 5; m.x = Math.random() * w; }
+        if (m.x < -5) m.x = w + 5;
+        if (m.x > w + 5) m.x = -5;
+        c.fillStyle = `rgba(253, 224, 71, ${m.a})`;
+        c.beginPath();
+        c.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+        c.fill();
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  })();
 
   document.getElementById("btn-modes-back").addEventListener("click", () => showScreen("start"));
   document.getElementById("btn-new-match").addEventListener("click", () => showScreen("start"));
