@@ -9,82 +9,175 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <!-- Live TapZone Economy HUD (Top-Center) -->
+  <div id="tz-economy-hud" class="tz-prize-hud" aria-label="TapZone Balance">
+    <span class="tz-hud-coins">🪙 <span id="tzHudCoins">100</span></span>
+    <span class="tz-hud-sep">|</span>
+    <span class="tz-hud-wallet">💳 <span id="tzHudWallet">₹0.00</span></span>
+  </div>
+
   <div id="app" class="app-shell">
-    <!-- Top Header -->
-    <header class="top-bar">
-      <div class="brand-block">
-        <span class="brand-bolt" aria-hidden="true">⚡</span>
-        <div class="brand-titles">
-          <h1 class="brand-title">BLITZ CHESS</h1>
-          <span class="brand-sub">3:00 TOURNAMENT</span>
+    <!-- START SCREEN (4 Game Modes) -->
+    <section id="screen-start" class="screen-start" aria-label="Mode Selection">
+      <div class="start-header">
+        <div class="start-logo-row">
+          <span class="brand-bolt" aria-hidden="true">⚡</span>
+          <div>
+            <h1 class="start-title">3-MIN BLITZ CHESS</h1>
+            <p class="start-sub">TapZone Arcade · Official Rules</p>
+          </div>
+        </div>
+        <button id="btn-start-mute" class="icon-btn" type="button" aria-label="Toggle Sound">🔊</button>
+      </div>
+
+      <!-- Setup Strip: AI Difficulty & Side -->
+      <div class="setup-card">
+        <div class="setup-row">
+          <span class="setup-lbl">AI Level</span>
+          <div class="segmented-row segmented-row--compact" id="start-diff-selector">
+            <button type="button" class="seg-btn" data-diff="casual">Casual</button>
+            <button type="button" class="seg-btn active" data-diff="club">Club</button>
+            <button type="button" class="seg-btn" data-diff="master">Master</button>
+          </div>
+        </div>
+        <div class="setup-row">
+          <span class="setup-lbl">Side</span>
+          <div class="segmented-row segmented-row--compact" id="start-side-selector">
+            <button type="button" class="seg-btn active" data-side="w">♔ White</button>
+            <button type="button" class="seg-btn" data-side="b">♚ Black</button>
+          </div>
         </div>
       </div>
 
-      <div class="header-controls">
-        <button id="btn-difficulty" class="pill-btn" type="button" title="Change AI Difficulty">
-          <span id="lbl-difficulty">Club</span>
-          <span class="pill-caret" aria-hidden="true">▾</span>
+      <!-- 4 Game Mode Cards -->
+      <div class="modes-list">
+        <button id="btn-mode-free" class="mode-card mode-card--free" type="button">
+          <div class="mode-card-left">
+            <span class="mode-ico">♟️</span>
+            <div class="mode-info">
+              <span class="mode-name">Free Play</span>
+              <span class="mode-desc">Unlimited practice vs AI · Includes 💡 Best Move Hint</span>
+            </div>
+          </div>
+          <span class="mode-pill mode-pill--free">FREE</span>
         </button>
-        <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle Sound" title="Toggle Sound">🔊</button>
-        <button id="btnPauseGame" class="icon-btn" type="button" aria-label="Pause Game" title="Pause">⏸</button>
-      </div>
-    </header>
 
-    <!-- Opponent HUD -->
-    <section id="hud-opponent" class="player-hud" aria-label="Opponent Status">
-      <div class="hud-identity">
-        <div class="avatar-badge avatar-ai" id="avatar-opponent" aria-hidden="true">🤖</div>
-        <div class="hud-meta">
-          <div class="hud-name-row">
-            <span id="lbl-opponent-name" class="hud-name">Blitz AI</span>
-            <span id="ai-thinking-dot" class="thinking-dot hidden" aria-label="AI thinking"></span>
+        <button id="btn-mode-solo" class="mode-card mode-card--solo" type="button">
+          <div class="mode-card-left">
+            <span class="mode-ico">💰</span>
+            <div class="mode-info">
+              <span class="mode-name">Solo Prize Match</span>
+              <span id="lbl-solo-cap" class="mode-desc">Win +₹0.25 Wallet · Today: 0/5 wins</span>
+            </div>
           </div>
-          <div class="captured-row" id="captured-opponent" aria-label="Pieces captured by opponent"></div>
+          <span class="mode-pill mode-pill--gold">-100 🪙</span>
+        </button>
+
+        <div class="mode-card-group">
+          <div class="friend-row">
+            <input id="input-friend-code" class="friend-input" type="text" maxlength="36" placeholder="Friend ID or Room Code" />
+            <button id="btn-share-1v1" class="share-btn" type="button" title="Share Challenge on Telegram">📤 Share</button>
+          </div>
+          <button id="btn-mode-1v1" class="mode-card mode-card--1v1" type="button">
+            <div class="mode-card-left">
+              <span class="mode-ico">⚔️</span>
+              <div class="mode-info">
+                <span class="mode-name">1v1 Friend Challenge</span>
+                <span class="mode-desc">Win +₹0.45 Wallet · Max 2 matches/day per friend</span>
+              </div>
+            </div>
+            <span class="mode-pill mode-pill--pink">-200 🪙</span>
+          </button>
         </div>
-      </div>
-      <div class="hud-clock-group">
-        <span id="adv-opponent" class="mat-adv hidden"></span>
-        <div id="clock-opponent" class="blitz-clock" aria-live="off">03:00</div>
+
+        <button id="btn-mode-tourney" class="mode-card mode-card--tourney" type="button">
+          <div class="mode-card-left">
+            <span class="mode-ico">🏆</span>
+            <div class="mode-info">
+              <span class="mode-name">4-Player Blitz Tournament</span>
+              <span id="lbl-tourney-cap" class="mode-desc">Semifinal + Final → +₹0.75 Wallet · Today: 0/2</span>
+            </div>
+          </div>
+          <span class="mode-pill mode-pill--cyan">-250 🪙</span>
+        </button>
       </div>
     </section>
 
-    <!-- 8x8 Tournament Chessboard -->
-    <main class="board-stage">
-      <div class="board-frame">
-        <div id="chessboard" class="chessboard" role="grid" aria-label="8 by 8 Chessboard"></div>
-      </div>
-      <div id="status-banner" class="status-banner" aria-live="polite">
-        Your turn · Clocks start on your first move
-      </div>
-    </main>
-
-    <!-- Player HUD -->
-    <section id="hud-player" class="player-hud" aria-label="Player Status">
-      <div class="hud-identity">
-        <div class="avatar-badge avatar-player" id="avatar-player" aria-hidden="true">♟️</div>
-        <div class="hud-meta">
-          <div class="hud-name-row">
-            <span id="lbl-player-name" class="hud-name">You (White)</span>
+    <!-- GAMEPLAY SCREEN -->
+    <section id="screen-game" class="screen-game hidden" aria-label="Chessboard">
+      <!-- Top Header -->
+      <header class="top-bar">
+        <div class="brand-block">
+          <span class="brand-bolt" aria-hidden="true">⚡</span>
+          <div class="brand-titles">
+            <h1 class="brand-title">BLITZ CHESS</h1>
+            <span id="lbl-mode-badge" class="brand-sub">FREE PLAY · 3:00</span>
           </div>
-          <div class="captured-row" id="captured-player" aria-label="Pieces captured by you"></div>
         </div>
-      </div>
-      <div class="hud-clock-group">
-        <span id="adv-player" class="mat-adv hidden"></span>
-        <div id="clock-player" class="blitz-clock" aria-live="off">03:00</div>
-      </div>
-    </section>
 
-    <!-- Bottom Action Bar -->
-    <footer class="action-bar">
-      <button id="btn-hint" class="action-btn action-btn--hint" type="button">
-        <span>💡 Best Move Hint</span>
-        <span class="ad-chip">AD</span>
-      </button>
-      <button id="btn-new-match" class="action-btn action-btn--new" type="button">
-        <span>🔄 New Match</span>
-      </button>
-    </footer>
+        <div class="header-controls">
+          <button id="btn-modes-back" class="pill-btn" type="button" title="Back to Modes">Modes</button>
+          <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle Sound" title="Toggle Sound">🔊</button>
+          <button id="btnPauseGame" class="icon-btn" type="button" aria-label="Pause Game" title="Pause">⏸</button>
+        </div>
+      </header>
+
+      <!-- Opponent HUD -->
+      <section id="hud-opponent" class="player-hud" aria-label="Opponent Status">
+        <div class="hud-identity">
+          <div class="avatar-badge avatar-ai" id="avatar-opponent" aria-hidden="true">🤖</div>
+          <div class="hud-meta">
+            <div class="hud-name-row">
+              <span id="lbl-opponent-name" class="hud-name">Blitz AI</span>
+              <span id="ai-thinking-dot" class="thinking-dot hidden" aria-label="AI thinking"></span>
+            </div>
+            <div class="captured-row" id="captured-opponent" aria-label="Pieces captured by opponent"></div>
+          </div>
+        </div>
+        <div class="hud-clock-group">
+          <span id="adv-opponent" class="mat-adv hidden"></span>
+          <div id="clock-opponent" class="blitz-clock" aria-live="off">03:00</div>
+        </div>
+      </section>
+
+      <!-- 8x8 Tournament Chessboard -->
+      <main class="board-stage">
+        <div class="board-frame">
+          <div id="chessboard" class="chessboard" role="grid" aria-label="8 by 8 Chessboard"></div>
+        </div>
+        <div id="status-banner" class="status-banner" aria-live="polite">
+          Your turn · Clocks start on your first move
+        </div>
+      </main>
+
+      <!-- Player HUD -->
+      <section id="hud-player" class="player-hud" aria-label="Player Status">
+        <div class="hud-identity">
+          <div class="avatar-badge avatar-player" id="avatar-player" aria-hidden="true">♟️</div>
+          <div class="hud-meta">
+            <div class="hud-name-row">
+              <span id="lbl-player-name" class="hud-name">You (White)</span>
+            </div>
+            <div class="captured-row" id="captured-player" aria-label="Pieces captured by you"></div>
+          </div>
+        </div>
+        <div class="hud-clock-group">
+          <span id="adv-player" class="mat-adv hidden"></span>
+          <div id="clock-player" class="blitz-clock" aria-live="off">03:00</div>
+        </div>
+      </section>
+
+      <!-- Bottom Action Bar -->
+      <footer class="action-bar">
+        <button id="btn-hint" class="action-btn action-btn--hint" type="button">
+          <span id="lbl-hint-text">💡 Best Move Hint</span>
+          <span id="lbl-hint-chip" class="ad-chip">AD</span>
+        </button>
+        <button id="btn-new-match" class="action-btn action-btn--new" type="button">
+          <span>🏁 Modes</span>
+        </button>
+      </footer>
+    </section>
   </div>
 
   <!-- Pawn Promotion Modal -->
@@ -96,42 +189,13 @@
     </div>
   </div>
 
-  <!-- New Match / Difficulty Modal -->
-  <div id="modal-new-match" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="new-match-title">
-    <div class="modal-card">
-      <h2 id="new-match-title" class="modal-title">⚡ New 3-Min Blitz</h2>
-      <p class="modal-sub">Select AI strength &amp; side</p>
-
-      <div class="option-group">
-        <span class="option-label">AI Difficulty</span>
-        <div class="segmented-row" id="diff-selector">
-          <button type="button" class="seg-btn" data-diff="casual">Casual</button>
-          <button type="button" class="seg-btn active" data-diff="club">Club</button>
-          <button type="button" class="seg-btn" data-diff="master">Blitz Master</button>
-        </div>
-      </div>
-
-      <div class="option-group">
-        <span class="option-label">Play As</span>
-        <div class="segmented-row" id="side-selector">
-          <button type="button" class="seg-btn active" data-side="w">♔ White</button>
-          <button type="button" class="seg-btn" data-side="b">♚ Black</button>
-        </div>
-      </div>
-
-      <div class="modal-actions">
-        <button id="btn-start-match" class="modal-btn modal-btn--primary" type="button">▶ Start Match</button>
-        <button id="btn-cancel-new" class="modal-btn modal-btn--ghost" type="button">Cancel</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Game Over Modal -->
+  <!-- Game Over / Tournament Round Modal -->
   <div id="modal-gameover" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="gameover-title">
     <div class="modal-card">
       <div id="gameover-badge" class="gameover-badge">🏆</div>
       <h2 id="gameover-title" class="modal-title">Victory!</h2>
       <p id="gameover-reason" class="modal-sub">Checkmate</p>
+      <div id="gameover-prize-pill" class="prize-won-pill hidden">+₹0.25 Wallet Credited!</div>
       <div class="gameover-clocks">
         <div class="go-clock-box">
           <span class="go-clock-lbl">You</span>
@@ -144,7 +208,7 @@
       </div>
       <div class="modal-actions">
         <button id="btn-play-again" class="modal-btn modal-btn--primary" type="button">▶ Play Again</button>
-        <button id="btn-change-setup" class="modal-btn modal-btn--ghost" type="button">⚙️ Change Difficulty</button>
+        <button id="btn-change-setup" class="modal-btn modal-btn--ghost" type="button">🏁 Mode Select</button>
       </div>
     </div>
   </div>
@@ -169,6 +233,7 @@
 
   <script src="src/presence.js" data-game="Blitz Chess"></script>
   <script src="src/tz-nav-pause.js"></script>
+  <script src="src/economy.js"></script>
   <script src="src/audio.js"></script>
   <script src="src/pieces.js"></script>
   <script src="src/chess-engine.js"></script>

@@ -1,4 +1,4 @@
-// 3-Minute Blitz Chess — Game Controller & TapZone Arcade Integration
+// 3-Minute Blitz Chess — Game Controller, 4 Modes & TapZone Economy Integration
 (function (global) {
   "use strict";
 
@@ -6,10 +6,14 @@
   const AI = global.ChessAI;
   const P = global.ChessPieces;
   const A = global.BlitzAudio;
+  const ECO = global.BlitzEconomy;
 
   const INITIAL_CLOCK_MS = 180000; // 03:00
 
   const state = {
+    screen: "start", // "start" | "game"
+    mode: "free", // "free" | "solo" | "1v1" | "tournament"
+    tourneyRound: 1, // 1 = Semifinal, 2 = Final
     chess: E.createInitialState(),
     status: null,
     playerColor: "w",
@@ -26,11 +30,17 @@
     lastTickMs: 0,
     lastLowSec: { w: 10, b: 10 },
     matchToken: 0,
-    pendingDiff: "club",
-    pendingSide: "w",
   };
 
-  // DOM Elements
+  // Screens & HUD
+  const screenStart = document.getElementById("screen-start");
+  const screenGame = document.getElementById("screen-game");
+  const elHudCoins = document.getElementById("tzHudCoins");
+  const elHudWallet = document.getElementById("tzHudWallet");
+  const elSoloCap = document.getElementById("lbl-solo-cap");
+  const elTourneyCap = document.getElementById("lbl-tourney-cap");
+  const elFriendInput = document.getElementById("input-friend-code");
+
   const elBoard = document.getElementById("chessboard");
   const elStatusBanner = document.getElementById("status-banner");
   const elClockPlayer = document.getElementById("clock-player");
@@ -44,17 +54,19 @@
   const elAdvPlayer = document.getElementById("adv-player");
   const elAdvOpponent = document.getElementById("adv-opponent");
   const elThinkingDot = document.getElementById("ai-thinking-dot");
-  const elLblDifficulty = document.getElementById("lbl-difficulty");
+  const elModeBadge = document.getElementById("lbl-mode-badge");
 
-  const btnDifficulty = document.getElementById("btn-difficulty");
   const btnMute = document.getElementById("btn-mute");
+  const btnStartMute = document.getElementById("btn-start-mute");
   const btnHint = document.getElementById("btn-hint");
-  const btnNewMatch = document.getElementById("btn-new-match");
+  const lblHintText = document.getElementById("lbl-hint-text");
+  const lblHintChip = document.getElementById("lbl-hint-chip");
 
   const modalPromo = document.getElementById("modal-promotion");
   const elPromoOptions = document.getElementById("promo-options");
-  const modalNewMatch = document.getElementById("modal-new-match");
   const modalGameOver = document.getElementById("modal-gameover");
+  const elPrizeWonPill = document.getElementById("gameover-prize-pill");
+  const btnPlayAgain = document.getElementById("btn-play-again");
   const modalAd = document.getElementById("modal-ad");
   const elToast = document.getElementById("tz-toast");
 
@@ -66,7 +78,7 @@
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       elToast.classList.add("hidden");
-    }, 2400);
+    }, 2600);
   }
 
   function formatClock(ms) {
@@ -76,17 +88,47 @@
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   }
 
-  function updateMuteButton() {
-    if (!btnMute) return;
+  function updateMuteButtons() {
     const muted = A.isMuted();
-    btnMute.textContent = muted ? "🔇" : "🔊";
-    btnMute.setAttribute("aria-pressed", String(!muted));
+    const icon = muted ? "🔇" : "🔊";
+    if (btnMute) {
+      btnMute.textContent = icon;
+      btnMute.setAttribute("aria-pressed", String(!muted));
+    }
+    if (btnStartMute) {
+      btnStartMute.textContent = icon;
+      btnStartMute.setAttribute("aria-pressed", String(!muted));
+    }
   }
 
-  function initMatch(playerColor = state.playerColor, difficulty = state.difficulty) {
+  function showScreen(target) {
+    state.screen = target;
+    if (target === "start") {
+      screenStart.classList.remove("hidden");
+      screenGame.classList.add("hidden");
+      state.paused = false;
+      state.aiThinking = false;
+      modalGameOver.classList.add("hidden");
+      modalPromo.classList.add("hidden");
+    } else {
+      screenStart.classList.add("hidden");
+      screenGame.classList.remove("hidden");
+    }
+  }
+
+  function getModeBadgeText() {
+    if (state.mode === "solo") return "SOLO PRIZE · 3:00";
+    if (state.mode === "1v1") return "1V1 CHALLENGE · 3:00";
+    if (state.mode === "tournament") {
+      return state.tourneyRound === 1 ? "TOURNEY SF · 3:00" : "TOURNEY FINAL · 3:00";
+    }
+    return "FREE PLAY · 3:00";
+  }
+
+  function initMatch({ mode = state.mode, tourneyRound = 1 } = {}) {
     state.matchToken += 1;
-    state.playerColor = playerColor;
-    state.difficulty = difficulty;
+    state.mode = mode;
+    state.tourneyRound = tourneyRound;
     state.chess = E.createInitialState();
     state.status = E.getGameStatus(state.chess);
     state.clocksMs = { w: INITIAL_CLOCK_MS, b: INITIAL_CLOCK_MS };
@@ -102,16 +144,23 @@
 
     modalPromo.classList.add("hidden");
     modalGameOver.classList.add("hidden");
-    modalNewMatch.classList.add("hidden");
+    elPrizeWonPill.classList.add("hidden");
 
-    const diffLabel = (AI.DIFFICULTIES[difficulty] && AI.DIFFICULTIES[difficulty].label) || "Club";
-    elLblDifficulty.textContent = diffLabel;
-    elLblPlayerName.textContent = `You (${playerColor === "w" ? "White" : "Black"})`;
-    elLblOpponentName.textContent = `Blitz AI · ${diffLabel}`;
+    const diffLabel = (AI.DIFFICULTIES[state.difficulty] && AI.DIFFICULTIES[state.difficulty].label) || "Club";
+    elModeBadge.textContent = getModeBadgeText();
+    elLblPlayerName.textContent = `You (${state.playerColor === "w" ? "White" : "Black"})`;
+    elLblOpponentName.textContent =
+      state.mode === "tournament"
+        ? `${state.tourneyRound === 1 ? "Semifinalist" : "Finalist"} AI · ${diffLabel}`
+        : `Blitz AI · ${diffLabel}`;
 
+    const isFree = state.mode === "free";
+    lblHintText.textContent = isFree ? "💡 Best Move Hint" : "💡 Hint (Free Play)";
+    lblHintChip.classList.toggle("hidden", !isFree);
+
+    showScreen("game");
     renderAll();
 
-    // If player chose Black, AI makes White's opening move while clocks remain frozen
     if (state.playerColor === "b") {
       scheduleAiTurn();
     }
@@ -178,24 +227,18 @@
     if (!state.matchStarted) {
       elStatusBanner.textContent = "Your turn · Clocks start on your first move";
       elStatusBanner.classList.remove("alert");
-      return;
-    }
-
-    if (state.status && state.status.inCheck) {
+    } else if (state.status && state.status.inCheck) {
       const who = state.chess.turn === state.playerColor ? "You are in CHECK!" : "Blitz AI is in CHECK!";
       elStatusBanner.textContent = `⚠️ ${who}`;
       elStatusBanner.classList.add("alert");
-      return;
-    }
-
-    elStatusBanner.classList.remove("alert");
-    if (state.chess.turn === state.playerColor) {
-      elStatusBanner.textContent = "Your turn";
     } else {
-      elStatusBanner.textContent = "Blitz AI is thinking...";
+      elStatusBanner.classList.remove("alert");
+      elStatusBanner.textContent =
+        state.chess.turn === state.playerColor ? "Your turn" : "Blitz AI is thinking...";
     }
 
     const canHint =
+      state.mode === "free" &&
       !state.gameOver &&
       !state.aiThinking &&
       !state.adInFlight &&
@@ -286,6 +329,7 @@
   function handleSquareTap(sq) {
     A.unlock();
     if (
+      state.screen !== "game" ||
       state.gameOver ||
       state.paused ||
       state.aiThinking ||
@@ -386,7 +430,7 @@
   }
 
   function scheduleAiTurn() {
-    if (state.gameOver || state.paused || state.aiThinking) return;
+    if (state.screen !== "game" || state.gameOver || state.paused || state.aiThinking) return;
     if (state.chess.turn === state.playerColor) return;
 
     state.aiThinking = true;
@@ -394,7 +438,7 @@
     const token = state.matchToken;
 
     setTimeout(() => {
-      if (token !== state.matchToken || state.gameOver) {
+      if (token !== state.matchToken || state.gameOver || state.screen !== "game") {
         state.aiThinking = false;
         return;
       }
@@ -414,10 +458,14 @@
     }, 140);
   }
 
-  function finishGame(winner, reason) {
+  async function finishGame(winner, reason) {
     state.gameOver = true;
     state.aiThinking = false;
     renderAll();
+
+    const won = winner === state.playerColor;
+    const isTourneySemifinalWin = state.mode === "tournament" && state.tourneyRound === 1 && won;
+    const isTourneyChampion = state.mode === "tournament" && state.tourneyRound === 2 && won;
 
     const badge = document.getElementById("gameover-badge");
     const title = document.getElementById("gameover-title");
@@ -433,24 +481,53 @@
       timeout: "Time Out (00:00)",
     }[reason] || "Match Complete";
 
-    if (winner === state.playerColor) {
+    if (isTourneySemifinalWin) {
+      badge.textContent = "🔥";
+      title.textContent = "Semifinal Won!";
+      sub.textContent = `${reasonText} · Advance to Championship Final`;
+      btnPlayAgain.textContent = "🏆 Play Final";
+      btnPlayAgain.dataset.action = "tourney-final";
+      A.playGameOver("win");
+    } else if (won) {
       badge.textContent = "🏆";
-      title.textContent = "Victory!";
+      title.textContent = isTourneyChampion ? "Tournament Champion!" : "Victory!";
+      sub.textContent = reasonText;
+      btnPlayAgain.textContent = state.mode === "free" ? "▶ Play Again" : "🏁 Back to Modes";
+      btnPlayAgain.dataset.action = state.mode === "free" ? "replay-free" : "to-modes";
       A.playGameOver("win");
     } else if (winner === "draw") {
       badge.textContent = "🤝";
       title.textContent = "Draw Match";
+      sub.textContent = reasonText;
+      btnPlayAgain.textContent = state.mode === "free" ? "▶ Play Again" : "🏁 Back to Modes";
+      btnPlayAgain.dataset.action = state.mode === "free" ? "replay-free" : "to-modes";
       A.playGameOver("draw");
     } else {
       badge.textContent = "⏱️";
       title.textContent = reason === "timeout" ? "Time Expired" : "Defeat";
+      sub.textContent = reasonText;
+      btnPlayAgain.textContent = state.mode === "free" ? "▶ Play Again" : "🏁 Back to Modes";
+      btnPlayAgain.dataset.action = state.mode === "free" ? "replay-free" : "to-modes";
       A.playGameOver("loss");
     }
 
-    sub.textContent = reasonText;
     goPlayer.textContent = formatClock(state.clocksMs[state.playerColor]);
     goOpp.textContent = formatClock(state.clocksMs[E.opponent(state.playerColor)]);
     modalGameOver.classList.remove("hidden");
+
+    // Settle economy & referral reward
+    if (!isTourneySemifinalWin && ECO) {
+      const { prizeAwarded } = await ECO.settleMatch({
+        mode: state.mode,
+        won,
+        tourneyChampion: isTourneyChampion,
+      });
+      if (prizeAwarded > 0) {
+        elPrizeWonPill.textContent = `+₹${prizeAwarded.toFixed(2)} Wallet Credited!`;
+        elPrizeWonPill.classList.remove("hidden");
+        showToast(`💳 +₹${prizeAwarded.toFixed(2)} added to Wallet!`);
+      }
+    }
   }
 
   // Blitz Clock Loop
@@ -460,6 +537,7 @@
     state.lastTickMs = now;
 
     if (
+      state.screen !== "game" ||
       !state.matchStarted ||
       state.paused ||
       state.gameOver ||
@@ -487,7 +565,7 @@
     }
   }, 100);
 
-  // Monetag SDK (//libtl.com/sdk.js, Zone 12401858) with graceful local fallback
+  // Monetag SDK (//libtl.com/sdk.js, Zone 12401858)
   function runMonetagAd(purposeLabel, onComplete) {
     if (state.adInFlight) return;
     state.adInFlight = true;
@@ -521,7 +599,6 @@
       }
     }
 
-    // Simulated fallback when SDK is blocked or offline (e.g. localhost)
     const adSub = document.getElementById("ad-sub");
     const adCount = document.getElementById("ad-countdown");
     const adFill = document.getElementById("ad-progress-fill");
@@ -543,7 +620,66 @@
     }, 200);
   }
 
-  // Event Bindings
+  // Economy HUD & Start Screen Listeners
+  if (ECO) {
+    ECO.subscribe((snap) => {
+      if (elHudCoins) elHudCoins.textContent = snap.coins.toLocaleString("en-IN");
+      if (elHudWallet) elHudWallet.textContent = `₹${snap.wallet.toFixed(2)}`;
+      if (elSoloCap) {
+        elSoloCap.textContent = `Win +₹0.25 Wallet · Today: ${snap.soloWinsToday}/${snap.maxSoloWins} wins`;
+      }
+      if (elTourneyCap) {
+        elTourneyCap.textContent = `Semifinal + Final → +₹0.75 Wallet · Today: ${snap.tourneyWinsToday}/${snap.maxTourneyWins}`;
+      }
+    });
+  }
+
+  document.getElementById("start-diff-selector").addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    state.difficulty = btn.dataset.diff;
+    document.querySelectorAll("#start-diff-selector .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b === btn);
+    });
+  });
+
+  document.getElementById("start-side-selector").addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    state.playerColor = btn.dataset.side;
+    document.querySelectorAll("#start-side-selector .seg-btn").forEach((b) => {
+      b.classList.toggle("active", b === btn);
+    });
+  });
+
+  async function launchMode(mode) {
+    A.unlock();
+    if (!ECO) {
+      initMatch({ mode: "free", tourneyRound: 1 });
+      return;
+    }
+    const friendCode = elFriendInput ? elFriendInput.value.trim() : "";
+    const res = await ECO.enterMode(mode, friendCode);
+    if (!res.ok) {
+      showToast(res.error || "Cannot start match");
+      return;
+    }
+    if (mode === "solo") showToast("💰 -100 Coins · Solo Prize Match!");
+    else if (mode === "1v1") showToast("⚔️ -200 Coins · 1v1 Challenge!");
+    else if (mode === "tournament") showToast("🏆 -250 Coins · Semifinal Started!");
+    initMatch({ mode, tourneyRound: 1 });
+  }
+
+  document.getElementById("btn-mode-free").addEventListener("click", () => launchMode("free"));
+  document.getElementById("btn-mode-solo").addEventListener("click", () => launchMode("solo"));
+  document.getElementById("btn-mode-1v1").addEventListener("click", () => launchMode("1v1"));
+  document.getElementById("btn-mode-tourney").addEventListener("click", () => launchMode("tournament"));
+
+  document.getElementById("btn-share-1v1").addEventListener("click", () => {
+    if (ECO) ECO.share1v1Challenge(elFriendInput ? elFriendInput.value.trim() : "");
+  });
+
+  // Gameplay Controls
   elBoard.addEventListener("click", (e) => {
     const sqEl = e.target.closest(".sq");
     if (!sqEl) return;
@@ -551,78 +687,48 @@
     if (!Number.isNaN(sq)) handleSquareTap(sq);
   });
 
-  btnMute.addEventListener("click", () => {
+  function toggleMute() {
     A.setMuted(!A.isMuted());
-    updateMuteButton();
+    updateMuteButtons();
     if (!A.isMuted()) {
       A.unlock();
       A.playSelect();
     }
-  });
-
-  function openNewMatchModal() {
-    state.pendingDiff = state.difficulty;
-    state.pendingSide = state.playerColor;
-    document.querySelectorAll("#diff-selector .seg-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.diff === state.pendingDiff);
-    });
-    document.querySelectorAll("#side-selector .seg-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.side === state.pendingSide);
-    });
-    modalNewMatch.classList.remove("hidden");
   }
 
-  btnDifficulty.addEventListener("click", openNewMatchModal);
-  btnNewMatch.addEventListener("click", openNewMatchModal);
+  btnMute.addEventListener("click", toggleMute);
+  btnStartMute.addEventListener("click", toggleMute);
 
-  document.getElementById("diff-selector").addEventListener("click", (e) => {
-    const btn = e.target.closest(".seg-btn");
-    if (!btn) return;
-    state.pendingDiff = btn.dataset.diff;
-    document.querySelectorAll("#diff-selector .seg-btn").forEach((b) => {
-      b.classList.toggle("active", b === btn);
-    });
-  });
+  document.getElementById("btn-modes-back").addEventListener("click", () => showScreen("start"));
+  document.getElementById("btn-new-match").addEventListener("click", () => showScreen("start"));
 
-  document.getElementById("side-selector").addEventListener("click", (e) => {
-    const btn = e.target.closest(".seg-btn");
-    if (!btn) return;
-    state.pendingSide = btn.dataset.side;
-    document.querySelectorAll("#side-selector .seg-btn").forEach((b) => {
-      b.classList.toggle("active", b === btn);
-    });
-  });
+  btnPlayAgain.addEventListener("click", () => {
+    const action = btnPlayAgain.dataset.action;
+    modalGameOver.classList.add("hidden");
 
-  document.getElementById("btn-start-match").addEventListener("click", () => {
-    const shouldShowAd = state.matchStarted || state.gameOver;
-    modalNewMatch.classList.add("hidden");
-    if (shouldShowAd) {
-      runMonetagAd("Starting new Blitz match...", () => {
-        initMatch(state.pendingSide, state.pendingDiff);
+    if (action === "tourney-final") {
+      runMonetagAd("Advancing to Tournament Final...", () => {
+        initMatch({ mode: "tournament", tourneyRound: 2 });
+      });
+    } else if (action === "replay-free") {
+      runMonetagAd("Preparing next Blitz match...", () => {
+        initMatch({ mode: "free", tourneyRound: 1 });
       });
     } else {
-      initMatch(state.pendingSide, state.pendingDiff);
+      runMonetagAd("Returning to Mode Select...", () => {
+        showScreen("start");
+      });
     }
-  });
-
-  document.getElementById("btn-cancel-new").addEventListener("click", () => {
-    modalNewMatch.classList.add("hidden");
-  });
-
-  document.getElementById("btn-play-again").addEventListener("click", () => {
-    modalGameOver.classList.add("hidden");
-    runMonetagAd("Preparing next Blitz match...", () => {
-      initMatch(state.playerColor, state.difficulty);
-    });
   });
 
   document.getElementById("btn-change-setup").addEventListener("click", () => {
     modalGameOver.classList.add("hidden");
-    openNewMatchModal();
+    showScreen("start");
   });
 
   btnHint.addEventListener("click", () => {
     if (
+      state.mode !== "free" ||
       state.gameOver ||
       state.aiThinking ||
       state.adInFlight ||
@@ -645,7 +751,7 @@
   // TapZone Pause Hooks
   global.TapZonePauseHooks = {
     isActive() {
-      return !state.gameOver;
+      return state.screen === "game" && !state.gameOver;
     },
     onPause() {
       state.paused = true;
@@ -656,12 +762,16 @@
       state.lastTickMs = performance.now();
       A.setPaused(false);
       renderClocks();
-      if (!state.gameOver && state.chess.turn !== state.playerColor && !state.aiThinking) {
+      if (state.screen === "game" && !state.gameOver && state.chess.turn !== state.playerColor && !state.aiThinking) {
         scheduleAiTurn();
       }
     },
     onRestart() {
-      initMatch(state.playerColor, state.difficulty);
+      if (state.mode === "free") {
+        initMatch({ mode: "free", tourneyRound: 1 });
+      } else {
+        showScreen("start");
+      }
     },
     onUnlock() {
       state.aiThinking = false;
@@ -673,8 +783,10 @@
   try {
     global.Telegram?.WebApp?.ready?.();
     global.Telegram?.WebApp?.expand?.();
+    const challenge = new URLSearchParams(global.location.search).get("challenge");
+    if (challenge && elFriendInput) elFriendInput.value = challenge;
   } catch (_) {}
 
-  updateMuteButton();
-  initMatch("w", "club");
+  updateMuteButtons();
+  showScreen("start");
 })(window);
