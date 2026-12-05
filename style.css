@@ -67,7 +67,7 @@ body {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 460px;
+  max-width: min(98vw, 500px);
   height: 100dvh;
   margin: 0 auto;
   padding: 8px 10px max(10px, env(safe-area-inset-bottom, 10px));
@@ -355,7 +355,7 @@ body {
 }
 
 .board-perspective {
-  width: min(100%, 430px, calc(100dvh - 260px));
+  width: min(96vw, 460px, calc(100dvh - 250px));
   aspect-ratio: 1 / 1;
   perspective: 1100px;
   display: flex;
