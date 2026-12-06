@@ -674,10 +674,11 @@
       if (typeof onComplete === "function") onComplete();
     }
 
-    if (typeof global.show_12401858 === "function") {
+    const adController = window.Adsgram ? window.Adsgram.init({ blockId: "63871" }) : null;
+    if (adController) {
       fallbackTimer = setTimeout(finishOnce, 6000);
       try {
-        Promise.resolve(global.show_12401858())
+        adController.show()
           .then(finishOnce)
           .catch(finishOnce);
         return;
