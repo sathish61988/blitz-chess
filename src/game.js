@@ -2,6 +2,8 @@
 (function (global) {
   "use strict";
 
+  try { window.Telegram?.WebApp?.ready(); } catch (_) {}
+
   const E = global.ChessEngine;
   const AI = global.ChessAI;
   const P = global.ChessPieces;
@@ -653,8 +655,61 @@
     }
   }, 100);
 
-  // Monetag SDK (//libtl.com/sdk.js, Zone 12401858)
-  function runMonetagAd(purposeLabel, onComplete) {
+  // AdsGram Integration (Rewarded Hints & Post-Match Transitions)
+  const ADSGRAM_BLOCK_ID = "63871";
+
+  function getAdsgramBlockId() {
+    try {
+      const qBlock = new URLSearchParams(window.location.search).get("blockId");
+      if (qBlock && qBlock.trim()) return String(qBlock.trim());
+    } catch (_) {}
+    return String(ADSGRAM_BLOCK_ID);
+  }
+
+  function showRewardedAd(onReward, onError) {
+    const initData = window.Telegram?.WebApp?.initData;
+    if (!initData || typeof initData !== "string" || !initData.trim()) {
+      showToast("Ads are only available inside Telegram.");
+      if (typeof onError === "function") onError(new Error("missing_init_data"));
+      return Promise.resolve(false);
+    }
+    if (!window.Adsgram || typeof window.Adsgram.init !== "function") {
+      showToast("Ads are currently unavailable. Try again in a moment.");
+      if (typeof onError === "function") onError(new Error("adsgram_unavailable"));
+      return Promise.resolve(false);
+    }
+    try {
+      const controller = window.Adsgram.init({ blockId: getAdsgramBlockId() });
+      if (!controller || typeof controller.show !== "function") {
+        throw new Error("adsgram_controller_invalid");
+      }
+      return Promise.resolve(controller.show())
+        .then((result) => {
+          if (result && result.done === false) {
+            if (typeof onError === "function") onError(new Error("ad_skipped"));
+            return false;
+          }
+          if (typeof onReward === "function") onReward(result);
+          return true;
+        })
+        .catch((err) => {
+          console.error(err);
+          const msg = err?.description
+            ? `⏳ ${err.description}`
+            : "Ads are currently unavailable. Try again in a moment.";
+          showToast(msg);
+          if (typeof onError === "function") onError(err);
+          return false;
+        });
+    } catch (err) {
+      console.error(err);
+      showToast("Ads are currently unavailable. Try again in a moment.");
+      if (typeof onError === "function") onError(err);
+      return Promise.resolve(false);
+    }
+  }
+
+  function runTransitionAd(purposeLabel, onComplete) {
     if (state.adInFlight) return;
     state.adInFlight = true;
     A.setPaused(true);
@@ -674,39 +729,21 @@
       if (typeof onComplete === "function") onComplete();
     }
 
-    const adController = window.Adsgram ? window.Adsgram.init({ blockId: "63871" }) : null;
-    if (adController) {
-      fallbackTimer = setTimeout(finishOnce, 6000);
-      try {
-        adController.show()
-          .then(finishOnce)
-          .catch(finishOnce);
-        return;
-      } catch (_) {
-        finishOnce();
-        return;
-      }
+    const initData = window.Telegram?.WebApp?.initData;
+    if (!initData || typeof initData !== "string" || !initData.trim() || !window.Adsgram || typeof window.Adsgram.init !== "function") {
+      finishOnce();
+      return;
     }
 
-    const adSub = document.getElementById("ad-sub");
-    const adCount = document.getElementById("ad-countdown");
-    const adFill = document.getElementById("ad-progress-fill");
-    adSub.textContent = purposeLabel;
-    adFill.style.width = "0%";
-    adCount.textContent = "3s";
-    modalAd.classList.remove("hidden");
-
-    let step = 0;
-    const simInterval = setInterval(() => {
-      step += 1;
-      const pct = Math.min(100, (step / 12) * 100);
-      adFill.style.width = `${pct}%`;
-      adCount.textContent = `${Math.max(1, Math.ceil((12 - step) / 4))}s`;
-      if (step >= 12) {
-        clearInterval(simInterval);
-        finishOnce();
+    fallbackTimer = setTimeout(finishOnce, 6000);
+    try {
+      const adController = window.Adsgram.init({ blockId: getAdsgramBlockId() });
+      if (adController && typeof adController.show === "function") {
+        adController.show().then(finishOnce).catch(finishOnce);
+        return;
       }
-    }, 200);
+    } catch (_) {}
+    finishOnce();
   }
 
   // Economy HUD & Start Screen Listeners
@@ -1010,15 +1047,15 @@
     modalGameOver.classList.add("hidden");
 
     if (action === "tourney-final") {
-      runMonetagAd("Advancing to Tournament Final...", () => {
+      runTransitionAd("Advancing to Tournament Final...", () => {
         initMatch({ mode: "tournament", tourneyRound: 2 });
       });
     } else if (action === "replay-free") {
-      runMonetagAd("Preparing next Blitz match...", () => {
+      runTransitionAd("Preparing next Blitz match...", () => {
         initMatch({ mode: "free", tourneyRound: 1 });
       });
     } else {
-      runMonetagAd("Returning to Mode Select...", () => {
+      runTransitionAd("Returning to Mode Select...", () => {
         showScreen("start");
       });
     }
@@ -1039,16 +1076,31 @@
     ) {
       return;
     }
-    runMonetagAd("Unlocking Best Move Hint...", () => {
-      if (state.gameOver || state.chess.turn !== state.playerColor) return;
-      const best = AI.getBestMoveHint(state.chess);
-      if (best) {
-        state.hintMove = best;
-        state.selectedSq = best.from;
-        renderBoard();
-        showToast(`💡 Hint: ${E.sqToAlgebraic(best.from)} → ${E.sqToAlgebraic(best.to)}`);
+    state.adInFlight = true;
+    btnHint.disabled = true;
+    A.setPaused(true);
+    showRewardedAd(
+      () => {
+        state.adInFlight = false;
+        btnHint.disabled = false;
+        state.lastTickMs = performance.now();
+        A.setPaused(state.paused);
+        if (state.gameOver || state.chess.turn !== state.playerColor) return;
+        const best = AI.getBestMoveHint(state.chess);
+        if (best) {
+          state.hintMove = best;
+          state.selectedSq = best.from;
+          renderBoard();
+          showToast(`💡 Hint: ${E.sqToAlgebraic(best.from)} → ${E.sqToAlgebraic(best.to)}`);
+        }
+      },
+      () => {
+        state.adInFlight = false;
+        btnHint.disabled = false;
+        state.lastTickMs = performance.now();
+        A.setPaused(state.paused);
       }
-    });
+    );
   });
 
   // TapZone Pause Hooks
