@@ -33,16 +33,21 @@
     } catch (_) {}
     try {
       const urlUid = new URLSearchParams(global.location.search).get("uid");
-      if (urlUid && urlUid.trim()) return urlUid.trim();
+      if (urlUid && urlUid.trim() && urlUid.trim() !== "guest_browser") {
+        try { localStorage.setItem("tz_uid", urlUid.trim()); } catch (_) {}
+        return urlUid.trim();
+      }
     } catch (_) {}
     try {
-      const stored = localStorage.getItem("tz_chess_guest_uid");
-      if (stored && /^[a-zA-Z0-9_-]{6,64}$/.test(stored)) return stored;
-      const generated = "guest_" + Math.random().toString(36).slice(2, 10);
-      localStorage.setItem("tz_chess_guest_uid", generated);
+      const verified = (localStorage.getItem("tz_verified_uid") || "").trim();
+      if (verified && verified !== "guest_browser") return verified;
+      const stored = (localStorage.getItem("tz_uid") || "").trim();
+      if (stored && stored !== "guest_browser") return stored;
+      const generated = "web_" + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem("tz_uid", generated);
       return generated;
     } catch (_) {}
-    return "guest_browser";
+    return "web_" + Math.random().toString(36).slice(2, 10);
   }
 
   const uid = resolveUid();
