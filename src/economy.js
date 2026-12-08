@@ -262,6 +262,49 @@
     return { ok: false, error: "Unknown mode" };
   }
 
+  const WINNERS_RTDB_URL = `${FIREBASE_DB_URL}/winners.json`;
+  const _reportedWinKeys = new Set();
+  function getPlayerDisplayName() {
+    try {
+      const q = new URLSearchParams(global.location.search).get("uname");
+      if (q && q.trim()) {
+        const clean = q.trim().slice(0, 24);
+        try { localStorage.setItem("tz_verified_name", clean); } catch (_) {}
+        return clean;
+      }
+    } catch (_) {}
+    try {
+      const tgFirst = tg?.initDataUnsafe?.user?.first_name;
+      if (tgFirst && String(tgFirst).trim()) return String(tgFirst).trim().slice(0, 24);
+    } catch (_) {}
+    try {
+      const lsName = localStorage.getItem("tz_verified_name");
+      if (lsName && lsName.trim() && lsName.trim() !== "Explorer") return lsName.trim().slice(0, 24);
+    } catch (_) {}
+    return "Player";
+  }
+  function reportLiveWinner(gameTitle, rewardText, eventKey) {
+    try {
+      if (!rewardText) return;
+      if (eventKey) {
+        if (_reportedWinKeys.has(eventKey)) return;
+        _reportedWinKeys.add(eventKey);
+      }
+      fetch(WINNERS_RTDB_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: getPlayerDisplayName(),
+          game: gameTitle,
+          reward: String(rewardText).trim(),
+          uid: uid,
+          ts: Date.now(),
+        }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
   async function settleMatch({ mode, won, tourneyChampion = false }) {
     const today = getTodayStr();
     let prizeAwarded = 0;
@@ -281,6 +324,7 @@
             return Math.round((curr + PRIZES.solo) * 100) / 100;
           });
           prizeAwarded = PRIZES.solo;
+          reportLiveWinner("Blitz Chess", `₹${PRIZES.solo.toFixed(2)}`, `chess_solo_${today}_${winsToday + 1}`);
         }
       } else if (won && mode === "1v1") {
         await db.ref(`users/${uid}/wallet`).transaction((w) => {
@@ -288,6 +332,7 @@
           return Math.round((curr + PRIZES["1v1"]) * 100) / 100;
         });
         prizeAwarded = PRIZES["1v1"];
+        reportLiveWinner("Blitz Chess", `₹${PRIZES["1v1"].toFixed(2)}`, `chess_1v1_${Date.now()}`);
       } else if (won && mode === "tournament" && tourneyChampion) {
         const tWinsToday = userData.chessTourneyDate === today ? userData.chessTourneyWins : 0;
         if (tWinsToday < MAX_TOURNEY_WINS_PER_DAY) {
@@ -300,7 +345,10 @@
             return Math.round((curr + PRIZES.tournament) * 100) / 100;
           });
           prizeAwarded = PRIZES.tournament;
+          reportLiveWinner("Blitz Chess", `₹${PRIZES.tournament.toFixed(2)}`, `chess_tourney_${today}_${tWinsToday + 1}`);
         }
+      } else if (won) {
+        reportLiveWinner("Blitz Chess", "Match Win", `chess_free_${Date.now()}`);
       }
 
       // Standard TapZone Referral Reward
